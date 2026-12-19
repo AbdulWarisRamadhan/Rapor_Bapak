@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rapor Bapak V2 — Pengelolaan Rapor Sekolah (JSON Lokal)</title>
+  <link rel="stylesheet" href="style.css" />
+  <script>
+    // DIAGNOSTIK: tampilkan semua error JavaScript langsung di layar (tetap muncul, tidak hilang sendiri)
+    window.__errs = [];
+    function __showErr(msg) {
+      window.__errs.push(msg);
+      var b = document.getElementById('errBanner');
+      if (!b && document.body) {
+        b = document.createElement('div');
+        b.id = 'errBanner';
+        b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;overflow:auto;background:#7F1D1D;color:#fff;font:12px/1.4 monospace;padding:8px 12px;z-index:99999;white-space:pre-wrap;';
+        document.body.appendChild(b);
+      }
+      if (b) b.textContent = 'ERROR JS:\n' + window.__errs.join('\n');
+    }
+    window.addEventListener('error', function (e) {
+      __showErr((e.message || 'error') + ' @ ' + (e.filename || '').split('/').pop() + ':' + e.lineno + ':' + e.colno);
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) { __showErr('Promise: ' + (e.reason && e.reason.message || e.reason)); });
+  </script>
+
+  <!-- Library lokal (offline) untuk Excel (.xlsx) & ekspor PDF. defer = tidak memblokir tampilan/menu -->
+  <script defer src="vendor/xlsx.full.min.js"></script>
+  <script defer src="vendor/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-icon">📘</div>
+        <div>
+          <div class="brand-title">Rapor Bapak V2</div>
+          <div class="brand-sub" id="sidebarVersion">v2.2 • JS BELUM AKTIF</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <button class="nav-item active" data-tab="beranda">🏠 Dashboard & Status</button>
+        <button class="nav-item" data-tab="profil">🏫 1. Profil & Semester</button>
+        <button class="nav-item" data-tab="siswa">👨‍🎓 2. Data & Arsip Siswa</button>
+        <button class="nav-item" data-tab="mapel">📚 3. Mapel, Bobot, KKTP & TP</button>
+        <button class="nav-item" data-tab="nilai">📝 4. Input Nilai & Deskripsi</button>
+        <button class="nav-item" data-tab="p5">🌱 5. Projek P5</button>
+        <button class="nav-item" data-tab="nonakademik">🏅 6. Ekskul, Absensi & Saran</button>
+        <button class="nav-item" data-tab="leger">📊 7. Leger & Rekap KKTP</button>
+        <button class="nav-item" data-tab="cetak">🖨️ 8. Cetak & Ekspor PDF</button>
+        <button class="nav-item" data-tab="backup">💾 9. Backup, Restore & Log</button>
+        <button class="nav-item" data-tab="pengaturan">⚙️ 10. Pengaturan & Update</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="save-indicator" id="saveIndicator">● Penyimpanan JSON Lokal Siap</div>
+        <button class="btn btn-outline-light btn-full" onclick="manualBackupNow()">💾 Backup Sekarang</button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" onclick="toggleSidebar()">☰ Menu</button>
+          <div class="topbar-title" id="topbarTitle">Dashboard & Status Pengisian Rapor</div>
+        </div>
+        <div class="topbar-actions">
+          <select id="globalSemesterSelect" onchange="switchSemester(this.value)" title="Pilih Semester Aktif"></select>
+          <span id="semesterLockBadge" class="badge-sem">Aktif</span>
+          <button class="btn btn-sm btn-secondary" onclick="manualBackupNow()">💾 Backup</button>
+        </div>
+      </header>
+
+      <div class="content-area">
+        <div id="lockedBanner" class="warn-box" style="display:none;">
+          🔒 <strong>Semester ini sedang dikunci (Finalisasi).</strong> Perubahan data siswa, nilai, dan deskripsi dinonaktifkan untuk menjaga keaslian arsip. Buka kunci di menu <em>1. Profil & Semester</em> jika perlu revisi.
+        </div>
+
+        <!-- TAB 0: DASHBOARD -->
+        <section class="tab-panel active" id="tab-beranda">
+          <div class="hero-banner">
+            <div>
+              <h1 id="heroSchoolName">SD Negeri Contoh Nusantara</h1>
+              <p id="heroSubtitle">Rapor Bapak V2 • Penyimpanan JSON Lokal (Documents/RaporBapak) • Offline Ready</p>
+            </div>
+            <div>
+              <button class="btn btn-secondary" onclick="navTo('nilai')">📝 Lanjut Input Nilai</button>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-label">Siswa Aktif</div>
+              <div class="stat-num" id="statSiswa">0</div>
+              <div class="stat-sub" id="statSiswaArsip">0 siswa diarsipkan</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Mata Pelajaran Aktif</div>
+              <div class="stat-num" id="statMapel">0</div>
+              <div class="stat-sub" id="statTP">0 Tujuan Pembelajaran</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Kelengkapan Nilai</div>
+              <div class="stat-num" id="statPersenNilai">0%</div>
+              <div class="progress-bar"><div class="progress-fill" id="progressNilaiBar" style="width:0%"></div></div>
+              <div class="stat-sub" id="statKosongInfo">0 sel nilai belum diisi</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Rapor Belum Selesai</div>
+              <div class="stat-num" id="statRaporBelum">0</div>
+              <div class="stat-sub" id="statTuntasInfo">0 nilai di bawah KKTP</div>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="card">
+              <h3>📋 Rincian Nilai Belum Diisi per Mata Pelajaran</h3>
+              <p class="muted">Memudahkan guru mengecek bagian nilai yang masih kosong.</p>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Mata Pelajaran</th>
+                      <th>Terisi</th>
+                      <th>Kosong</th>
+                      <th>Belum Tuntas (&lt;KKTP)</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyDashMapel"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>⚠️ Daftar Siswa dengan Rapor Belum Lengkap</h3>
+              <p class="muted">Siswa yang masih memiliki nilai kosong atau belum tuntas KKTP.</p>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Nama Siswa</th>
+                      <th>Kelas</th>
+                      <th>Nilai Kosong</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyDashSiswa"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 1: PROFIL & PENGELOLAAN SEMESTER -->
+        <section class="tab-panel" id="tab-profil">
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>🗓️ Manajemen Semester & Penguncian</h3>
+                <p class="muted">Kelola semester aktif, duplikasi struktur dari semester sebelumnya, atau kunci semester setelah rapor dibagikan.</p>
+              </div>
+              <div class="toolbar-row">
+                <button class="btn btn-secondary btn-sm" onclick="createNewSemesterPrompt()">➕ Buat Semester Baru</button>
+                <button class="btn btn-secondary btn-sm" onclick="duplicateFromPrevSemester()">📋 Duplikasi Data Semester Sebelumnya</button>
+                <button class="btn btn-warn btn-sm" id="btnToggleLockSem" onclick="toggleSemesterLock()">🔒 Kunci Semester</button>
+              </div>
+            </div>
+            <div class="info-box" id="semesterInfoBox"></div>
+          </div>
+
+          <div class="card">
+            <h3>🏫 Identitas Sekolah, Wali Kelas & Kepala Sekolah</h3>
+            <form id="formProfil" onsubmit="saveProfil(event)">
+              <div class="form-grid-2">
+                <div class="form-group"><label>Nama Instansi / Dinas</label><input type="text" id="p_nama_instansi" /></div>
+                <div class="form-group"><label>Nama Sekolah</label><input type="text" id="p_nama_sekolah" /></div>
+                <div class="form-group"><label>NSS / NIS</label><input type="text" id="p_nss" /></div>
+                <div class="form-group"><label>NPSN</label><input type="text" id="p_npsn" /></div>
+                <div class="form-group"><label>Alamat Sekolah</label><input type="text" id="p_alamat" /></div>
+                <div class="form-group"><label>Desa / Kelurahan</label><input type="text" id="p_desa" /></div>
+                <div class="form-group"><label>Kecamatan</label><input type="text" id="p_kecamatan" /></div>
+                <div class="form-group"><label>Kabupaten / Kota</label><input type="text" id="p_kabupaten" /></div>
+                <div class="form-group"><label>Provinsi</label><input type="text" id="p_provinsi" /></div>
+                <div class="form-group"><label>Kode Pos</label><input type="text" id="p_kode_pos" /></div>
+                <div class="form-group"><label>Telepon</label><input type="text" id="p_telepon" /></div>
+                <div class="form-group"><label>Email Sekolah</label><input type="text" id="p_email" /></div>
+                <div class="form-group">
+                  <label>Fase</label>
+                  <select id="p_fase"><option value="A">Fase A</option><option value="B">Fase B</option><option value="C">Fase C</option></select>
+                </div>
+                <div class="form-group"><label>Kelas Default</label><input type="text" id="p_kelas" placeholder="Contoh: 5A atau V (Lima)" /></div>
+                <div class="form-group">
+                  <label>Label Semester</label>
+                  <select id="p_semester"><option value="Ganjil">1 (Ganjil)</option><option value="Genap">2 (Genap)</option></select>
+                </div>
+                <div class="form-group"><label>Tahun Pelajaran</label><input type="text" id="p_tahun" placeholder="2026/2027" /></div>
+                <div class="form-group"><label>Tempat & Tanggal Rapor</label><input type="text" id="p_tempat_tgl" /></div>
+                <div class="form-group"><label>Nama Kepala Sekolah</label><input type="text" id="p_kepsek" /></div>
+                <div class="form-group"><label>NIP Kepala Sekolah</label><input type="text" id="p_nip_kepsek" /></div>
+                <div class="form-group"><label>Nama Wali Kelas</label><input type="text" id="p_walikelas" /></div>
+                <div class="form-group"><label>NIP Wali Kelas</label><input type="text" id="p_nip_walikelas" /></div>
+                <div class="form-group">
+                  <label>Kebijakan Projek P5 di Rapor</label>
+                  <select id="p_p5_aktif">
+                    <option value="true">Aktif (Tampilkan Laporan Projek P5)</option>
+                    <option value="false">Nonaktif (Sembunyikan Laporan P5)</option>
+                  </select>
+                </div>
+                <div class="form-group"><label>Awalan Deskripsi Capaian Tertinggi</label><input type="text" id="p_awalan_tinggi" /></div>
+                <div class="form-group"><label>Awalan Deskripsi Perlu Bimbingan</label><input type="text" id="p_awalan_rendah" /></div>
+              </div>
+              <div style="margin-top:12px;">
+                <button type="submit" class="btn btn-primary" data-lockable>💾 Simpan Profil Sekolah</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 2: MANAJEMEN DATA SISWA -->
+        <section class="tab-panel" id="tab-siswa">
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>👨‍🎓 Manajemen Data Siswa, Excel & Kenaikan Kelas</h3>
+                <p class="muted">Mendukung pencarian, filter kelas, import/export Excel (.xlsx), arsip lulus/pindah, dan naik kelas massal.</p>
+              </div>
+              <div class="toolbar-row">
+                <button class="btn btn-primary btn-sm" onclick="openSiswaModal()" data-lockable>➕ Tambah Siswa</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadTemplateExcelSiswa()">📥 Template Excel</button>
+                <button class="btn btn-secondary btn-sm" onclick="document.getElementById('importExcelInput').click()" data-lockable>📤 Import Excel</button>
+                <input type="file" id="importExcelInput" accept=".xlsx,.xls,.csv" style="display:none;" onchange="importSiswaExcel(event)" />
+                <button class="btn btn-secondary btn-sm" onclick="exportSiswaExcel()">📊 Export Excel</button>
+              </div>
+            </div>
+
+            <div class="toolbar-row" style="margin-bottom:12px;justify-content:space-between;">
+              <div class="toolbar-row">
+                <input type="text" id="searchSiswaInput" placeholder="🔍 Cari nama, NIS, atau NISN..." oninput="renderSiswaTable()" style="min-width:240px;" />
+                <select id="filterKelasSiswa" onchange="renderSiswaTable()">
+                  <option value="ALL">Semua Kelas</option>
+                </select>
+                <select id="filterStatusSiswa" onchange="renderSiswaTable()">
+                  <option value="aktif">Siswa Aktif</option>
+                  <option value="arsip">Arsip (Lulus / Pindah)</option>
+                  <option value="ALL">Semua Status</option>
+                </select>
+              </div>
+              <div class="toolbar-row">
+                <button class="btn btn-secondary btn-sm" onclick="openBulkActionModal()" data-lockable>🎓 Naik Kelas / Pindah Kelas Massal</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:34px;"><input type="checkbox" id="chkAllSiswa" onchange="toggleSelectAllSiswa(this.checked)" /></th>
+                    <th>No</th>
+                    <th>Foto</th>
+                    <th>NIS / NISN</th>
+                    <th>Nama Lengkap</th>
+                    <th>Kelas</th>
+                    <th>L/P</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodySiswa"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: MAPEL, BOBOT, KKTP & TP -->
+        <section class="tab-panel" id="tab-mapel">
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>⚖️ Pengaturan Bobot Penilaian Akademik</h3>
+                <p class="muted">Atur persentase bobot TP, STS, dan SAS serta aktif/nonaktif komponen sesuai kebijakan sekolah.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="saveBobotConfig()" data-lockable>💾 Simpan Pengaturan Bobot</button>
+            </div>
+            <div class="form-grid-4">
+              <div class="form-group">
+                <label>Bobot Rata-rata TP (%)</label>
+                <input type="number" id="b_tp" min="0" max="100" />
+              </div>
+              <div class="form-group">
+                <label><input type="checkbox" id="b_sts_aktif" /> Aktifkan STS — Bobot (%)</label>
+                <input type="number" id="b_sts" min="0" max="100" />
+              </div>
+              <div class="form-group">
+                <label><input type="checkbox" id="b_sas_aktif" /> Aktifkan SAS — Bobot (%)</label>
+                <input type="number" id="b_sas" min="0" max="100" />
+              </div>
+              <div class="form-group">
+                <label>Pembulatan Nilai Akhir</label>
+                <select id="b_pembulatan">
+                  <option value="round">Bulat Terdekat (Contoh: 84.5 → 85)</option>
+                  <option value="decimal">1 Angka Desimal (Contoh: 84.5)</option>
+                </select>
+              </div>
+            </div>
+            <div id="bobotInfoText" class="muted" style="margin-top:4px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>📚 Mata Pelajaran & KKTP (Kriteria Ketercapaian Tujuan Pembelajaran)</h3>
+                <p class="muted">Setiap mata pelajaran memiliki KKTP masing-masing sebagai acuan ketuntasan otomatis.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="addMapelBaru()" data-lockable>➕ Tambah Mapel</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Urutan</th>
+                    <th>Tampil</th>
+                    <th>Nama Mata Pelajaran</th>
+                    <th>Singkatan</th>
+                    <th>Kelompok</th>
+                    <th>KKTP</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyMapel"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>🎯 Tujuan Pembelajaran (TP) per Mata Pelajaran</h3>
+                <p class="muted">Digunakan untuk input nilai sumatif lingkup materi dan penyusunan deskripsi rapor otomatis.</p>
+              </div>
+              <div class="toolbar-row">
+                <select id="selectMapelTP" onchange="renderTPTable()"></select>
+                <button class="btn btn-primary btn-sm" onclick="addTPBaru()" data-lockable>➕ Tambah TP</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:90px;">Kode TP</th>
+                    <th style="width:220px;">Lingkup Materi</th>
+                    <th>Deskripsi Tujuan Pembelajaran</th>
+                    <th style="width:70px;">Hapus</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyTP"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: INPUT NILAI & DESKRIPSI MANUAL/OTOMATIS -->
+        <section class="tab-panel" id="tab-nilai">
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>📝 Input Nilai Akademik, Status KKTP & Deskripsi Rapor</h3>
+                <p class="muted">Nilai kosong tidak dianggap nol. Guru bisa mengedit deskripsi manual atau mereset kembali ke otomatis.</p>
+              </div>
+              <div class="toolbar-row">
+                <select id="filterKelasNilai" onchange="renderNilaiTable()">
+                  <option value="ALL">Semua Kelas</option>
+                </select>
+                <select id="selectMapelNilai" onchange="renderNilaiTable()"></select>
+              </div>
+            </div>
+            <div id="tpLegendBox" class="info-box"></div>
+            <div class="table-wrap">
+              <table class="data-table" id="tableNilai">
+                <thead id="theadNilai"></thead>
+                <tbody id="tbodyNilai"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: PROJEK P5 -->
+        <section class="tab-panel" id="tab-p5">
+          <div class="card">
+            <h3>🌱 Projek Penguatan Profil Pelajar Pancasila (P5)</h3>
+            <div class="form-group">
+              <label>Tema / Judul Projek P5</label>
+              <input type="text" id="p5_nama" onchange="saveP5Meta()" />
+            </div>
+            <div class="form-group">
+              <label>Deskripsi Singkat Projek</label>
+              <textarea id="p5_deskripsi" rows="2" onchange="saveP5Meta()"></textarea>
+            </div>
+            <div class="form-group">
+              <label>Pilih Dimensi & Subelemen yang Dinilai:</label>
+              <div id="p5DimensiCheckboxes" class="checkbox-grid"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Penilaian Capaian Projek per Siswa</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead id="theadP5"></thead>
+                <tbody id="tbodyP5"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 6: EKSKUL, ABSENSI & SARAN -->
+        <section class="tab-panel" id="tab-nonakademik">
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>🏅 Ekstrakurikuler, Ketidakhadiran & Catatan Wali Kelas</h3>
+                <p class="muted">Mendukung lebih dari satu kegiatan ekstrakurikuler per siswa.</p>
+              </div>
+              <div class="toolbar-row">
+                <label><strong>Pilih Siswa:</strong></label>
+                <select id="selectSiswaNonAk" onchange="renderNonAkademik()"></select>
+              </div>
+            </div>
+
+            <h4>1. Kegiatan Ekstrakurikuler</h4>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nama Ekstrakurikuler</th>
+                    <th style="width:160px;">Predikat</th>
+                    <th>Keterangan / Deskripsi</th>
+                    <th style="width:70px;">Hapus</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyEkskul"></tbody>
+              </table>
+            </div>
+            <button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="addEkskulRow()" data-lockable>➕ Tambah Ekstrakurikuler</button>
+
+            <h4 style="margin-top:18px;">2. Ketidakhadiran, Catatan Wali Kelas & Keputusan</h4>
+            <div class="form-grid-3">
+              <div class="form-group"><label>Sakit (hari)</label><input type="number" min="0" id="na_sakit" onchange="saveNonAkFields()" /></div>
+              <div class="form-group"><label>Izin (hari)</label><input type="number" min="0" id="na_izin" onchange="saveNonAkFields()" /></div>
+              <div class="form-group"><label>Tanpa Keterangan (hari)</label><input type="number" min="0" id="na_alpa" onchange="saveNonAkFields()" /></div>
+            </div>
+            <div class="form-group">
+              <label>Catatan / Saran Wali Kelas</label>
+              <textarea id="na_catatan" rows="3" onchange="saveNonAkFields()"></textarea>
+            </div>
+            <div class="form-group">
+              <label>Keputusan Kenaikan Kelas / Kelulusan</label>
+              <input type="text" id="na_keputusan" onchange="saveNonAkFields()" />
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 7: LEGER & REKAP KKTP -->
+        <section class="tab-panel" id="tab-leger">
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>📊 Leger Nilai, Peringkat Adil & Rekap Ketuntasan KKTP</h3>
+                <p class="muted">Peringkat dihitung berdasarkan rata-rata mata pelajaran yang sudah dinilai, dengan penandaan siswa yang nilainya belum lengkap.</p>
+              </div>
+              <div class="toolbar-row">
+                <select id="filterKelasLeger" onchange="renderLeger()">
+                  <option value="ALL">Semua Kelas</option>
+                </select>
+                <button class="btn btn-primary btn-sm" onclick="exportLegerExcel()">📥 Export Leger Excel</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="tableLeger">
+                <thead id="theadLeger"></thead>
+                <tbody id="tbodyLeger"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>🎯 Rekap Ketercapaian KKTP per Mata Pelajaran</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mata Pelajaran</th>
+                    <th>KKTP</th>
+                    <th>Sudah Mencapai KKTP</th>
+                    <th>Belum Mencapai KKTP</th>
+                    <th>Belum Dinilai</th>
+                    <th>Daftar Siswa Belum Tuntas</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyRekapKKTP"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 8: CETAK & EKSPOR PDF -->
+        <section class="tab-panel" id="tab-cetak">
+          <div class="card no-print">
+            <div class="card-header-flex">
+              <div>
+                <h3>🖨️ Cetak Rapor A4 & Ekspor PDF Terstruktur</h3>
+                <p class="muted">Otomatis dikelompokkan ke <code>Rapor/Kelas_X/Semester_Y/Rapor_Nama_Kelas_Semester_Tahun.pdf</code> dengan konfirmasi jika file sudah ada.</p>
+              </div>
+              <div class="toolbar-row">
+                <button class="btn btn-secondary btn-sm" onclick="chooseCustomPdfFolder()">📁 Pilih Folder PDF</button>
+                <button class="btn btn-primary btn-sm" onclick="exportSinglePDF()">📄 Simpan PDF Siswa Ini</button>
+                <button class="btn btn-primary btn-sm" onclick="exportAllStudentsPDF()">📚 Ekspor PDF Seluruh Siswa</button>
+                <button class="btn btn-secondary btn-sm" onclick="window.print()">🖨️ Print (Ctrl+P)</button>
+              </div>
+            </div>
+
+            <div class="form-grid-4">
+              <div class="form-group">
+                <label>Filter Kelas</label>
+                <select id="filterKelasCetak" onchange="populateSiswaDropdowns(); renderPrintPreview();">
+                  <option value="ALL">Semua Kelas</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Pilih Siswa (Preview)</label>
+                <select id="selectSiswaCetak" onchange="renderPrintPreview()"></select>
+              </div>
+              <div class="form-group">
+                <label>Mode Preview</label>
+                <select id="selectModeCetak" onchange="renderPrintPreview()">
+                  <option value="single">Satu Siswa Terpilih</option>
+                  <option value="all">Semua Siswa (Batch Print)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Margin Kertas A4 (mm)</label>
+                <select id="selectMarginA4" onchange="renderPrintPreview()">
+                  <option value="12">Standar (12 mm)</option>
+                  <option value="10">Rapat (10 mm)</option>
+                  <option value="15">Lebar (15 mm)</option>
+                </select>
+              </div>
+            </div>
+            <div class="info-box" id="pdfTargetInfoBox" style="margin-bottom:0;"></div>
+          </div>
+
+          <div class="print-wrapper" id="printPreviewArea"></div>
+        </section>
+
+        <!-- TAB 9: BACKUP, RESTORE & LOG -->
+        <section class="tab-panel" id="tab-backup">
+          <div class="card">
+            <h3>📂 Lokasi Penyimpanan Lokal (JSON)</h3>
+            <p class="muted">Seluruh data disimpan secara atomik di luar folder instalasi aplikasi agar aman saat update atau mati listrik mendadak.</p>
+            <div class="info-box" id="storagePathInfo">Memuat informasi lokasi folder...</div>
+            <div class="toolbar-row">
+              <button class="btn btn-primary btn-sm" onclick="manualBackupNow()">💾 Buat Backup & Arsip Harian Sekarang</button>
+              <button class="btn btn-secondary btn-sm" onclick="downloadBackupJSON()">⬇️ Unduh Salinan JSON ke Browser</button>
+              <button class="btn btn-secondary btn-sm" onclick="document.getElementById('importJsonInput').click()">🔄 Pulihkan dari File JSON...</button>
+              <input type="file" id="importJsonInput" accept=".json" style="display:none;" onchange="importBackupFromFileInput(event)" />
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>🗂️ Daftar File Backup & Arsip Harian Lokal</h3>
+                <p class="muted">Setiap pemulihan akan otomatis membuat <em>safety backup</em> dari data lama terlebih dahulu.</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="refreshBackupList()">🔄 Muat Ulang Daftar</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nama File Backup</th>
+                    <th>Lokasi Lengkap</th>
+                    <th>Ukuran</th>
+                    <th>Waktu</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyBackupFiles"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-flex">
+              <div>
+                <h3>📜 Riwayat Aktivitas & Perubahan Data (Logs/aktivitas.log)</h3>
+                <p class="muted">Catatan otomatis penyimpanan, backup, migrasi versi, dan ekspor rapor.</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="refreshActivityLog()">🔄 Segarkan Log</button>
+            </div>
+            <div class="log-box" id="activityLogBox">Memuat riwayat aktivitas...</div>
+          </div>
+        </section>
+
+        <!-- TAB 10: PENGATURAN & UPDATER -->
+        <section class="tab-panel" id="tab-pengaturan">
+          <div class="form-grid-2">
+            <div class="card">
+              <h3>🔄 Periksa Pembaruan Aplikasi (Tauri Updater)</h3>
+              <p class="muted">Aplikasi tetap berjalan 100% offline. Internet hanya diperlukan saat memeriksa dan mengunduh pembaruan dari GitHub Releases.</p>
+              <div class="info-box">
+                <div><strong>Versi Terpasang:</strong> <span id="currentAppVersion">2.0.0</span></div>
+                <div><strong>Versi Skema JSON:</strong> <span id="currentSchemaVersion">2</span></div>
+              </div>
+              <button class="btn btn-primary" id="btnCheckUpdate" onclick="checkForAppUpdates()">🔍 Periksa Pembaruan</button>
+              <div id="updateResultBox" style="margin-top:14px;"></div>
+            </div>
+
+            <div class="card">
+              <h3>🛡️ Keamanan Data & Pemeliharaan</h3>
+              <p class="muted">Pembaruan aplikasi tidak menghapus folder <code>Documents/RaporBapak/</code> dan otomatis membuat backup sebelum instalasi update.</p>
+              <div class="toolbar-row" style="margin-top:12px;">
+                <button class="btn btn-secondary" onclick="runSelfDiagnostics()">🧪 Uji Integritas Data & Rumus</button>
+                <button class="btn btn-danger" onclick="resetToDefault()">⚠️ Reset ke Data Awal</button>
+              </div>
+              <div id="diagResultBox" style="margin-top:12px;"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL TAMBAH / EDIT SISWA -->
+  <div class="modal-backdrop" id="modalSiswa">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modalSiswaTitle">Tambah Siswa Baru</h3>
+        <button class="close-btn" onclick="closeSiswaModal()">✕</button>
+      </div>
+      <form id="formSiswaModal" onsubmit="submitSiswaModal(event)">
+        <input type="hidden" id="s_edit_id" value="" />
+        <div class="form-grid-2">
+          <div class="form-group"><label>NIS *</label><input type="text" id="s_nis" required /></div>
+          <div class="form-group"><label>NISN</label><input type="text" id="s_nisn" /></div>
+          <div class="form-group"><label>Nama Lengkap *</label><input type="text" id="s_nama" required /></div>
+          <div class="form-group"><label>Nama Panggilan</label><input type="text" id="s_panggilan" /></div>
+          <div class="form-group"><label>Kelas *</label><input type="text" id="s_kelas" required placeholder="Contoh: 5A" /></div>
+          <div class="form-group">
+            <label>Status Siswa</label>
+            <select id="s_status">
+              <option value="aktif">Aktif</option>
+              <option value="lulus">Arsip - Lulus</option>
+              <option value="pindah">Arsip - Pindah Sekolah</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Tempat, Tanggal Lahir</label><input type="text" id="s_ttl" placeholder="Malang, 10 Mei 2015" /></div>
+          <div class="form-group">
+            <label>Jenis Kelamin</label>
+            <select id="s_jk"><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option></select>
+          </div>
+          <div class="form-group">
+            <label>Agama</label>
+            <select id="s_agama">
+              <option value="Islam">Islam</option><option value="Kristen">Kristen</option><option value="Katolik">Katolik</option>
+              <option value="Hindu">Hindu</option><option value="Buddha">Buddha</option><option value="Konghucu">Konghucu</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Pendidikan Sebelumnya</label><input type="text" id="s_pend" value="TK" /></div>
+          <div class="form-group"><label>Alamat Peserta Didik</label><input type="text" id="s_alamat" /></div>
+          <div class="form-group"><label>Nama Ayah</label><input type="text" id="s_ayah" /></div>
+          <div class="form-group"><label>Nama Ibu</label><input type="text" id="s_ibu" /></div>
+          <div class="form-group"><label>Pekerjaan Ayah</label><input type="text" id="s_pek_ayah" /></div>
+          <div class="form-group"><label>Pekerjaan Ibu</label><input type="text" id="s_pek_ibu" /></div>
+          <div class="form-group">
+            <label>Pas Foto Siswa (JPG/PNG)</label>
+            <input type="file" id="s_foto_file" accept="image/*" onchange="previewSiswaFoto(event)" />
+            <input type="hidden" id="s_foto_base64" />
+            <img id="s_foto_preview" style="display:none;width:72px;height:90px;object-fit:cover;margin-top:6px;border-radius:6px;border:1px solid #cbd5e1;" />
+          </div>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" onclick="closeSiswaModal()">Batal</button>
+          <button type="submit" class="btn btn-primary">💾 Simpan Siswa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL AKSI MASSAL NAIK / PINDAH KELAS -->
+  <div class="modal-backdrop" id="modalBulk">
+    <div class="modal-box" style="max-width:500px;">
+      <div class="modal-header">
+        <h3>🎓 Naik Kelas / Pindah Kelas Massal</h3>
+        <button class="close-btn" onclick="closeBulkModal()">✕</button>
+      </div>
+      <p class="muted">Memindahkan siswa terpilih ke kelas tujuan atau mengarsipkan tanpa menghapus riwayat nilai semester sebelumnya.</p>
+      <div class="form-group">
+        <label>Cakupan Siswa</label>
+        <select id="bulkScope">
+          <option value="selected">Siswa yang dicentang di tabel</option>
+          <option value="all_active">Semua siswa aktif saat ini</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Tindakan</label>
+        <select id="bulkActionType" onchange="document.getElementById('bulkTargetKelasWrap').style.display = this.value === 'move' ? 'flex' : 'none'">
+          <option value="move">Pindahkan / Naikkan ke Kelas Baru</option>
+          <option value="lulus">Arsipkan sebagai Lulus</option>
+          <option value="pindah">Arsipkan sebagai Pindah Sekolah</option>
+        </select>
+      </div>
+      <div class="form-group" id="bulkTargetKelasWrap">
+        <label>Nama Kelas Tujuan</label>
+        <input type="text" id="bulkTargetKelas" placeholder="Contoh: 6A" />
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn btn-secondary" onclick="closeBulkModal()">Batal</button>
+        <button class="btn btn-primary" onclick="executeBulkAction()">Terapkan Perubahan</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Tersimpan!</div>
+  <!--APP_INLINE-->
+</body>
+</html>
