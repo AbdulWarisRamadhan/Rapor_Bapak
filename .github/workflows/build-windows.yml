@@ -1,0 +1,45 @@
+name: Build Rapor Bapak V2 Windows Installer (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'docs/**'
+      - 'src-tauri/**'
+      - 'package.json'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install NPM dependencies
+        run: npm ci || npm install
+
+      - name: Build Tauri NSIS Installer (.exe)
+        run: npx tauri build --bundles nsis
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rapor-Bapak-V2-Windows-Setup
+          path: src-tauri/target/release/bundle/nsis/*.exe
