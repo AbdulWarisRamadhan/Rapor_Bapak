@@ -3,7 +3,7 @@
 const fs = require('fs');
 const esbuild = require('esbuild');
 const src = fs.readFileSync('web-src/app.js', 'utf8').replace(/^\(function\(\)\{var v=document[^\n]*\n/, '');
-const marker = "(function(){var v=document.getElementById('sidebarVersion');if(v)v.textContent='v2.2 • JS aktif ✔';})();\n";
+const marker = "(function(){var v=document.getElementById('sidebarVersion');if(v)v.textContent='v2.4 • JS aktif ✔';})();\n";
 const out = esbuild.transformSync(marker + src, { target: 'es2017', charset: 'utf8', minify: false }).code;
 const safe = out.replace(/<\/script/gi, '<\\/script');
 const tpl = fs.readFileSync('web-src/index.template.html', 'utf8');

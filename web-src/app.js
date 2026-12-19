@@ -3,7 +3,7 @@ const SCHEMA_VERSION = 2;
 const APP_VERSION = '2.0.0';
 const FALLBACK_LS_KEY = 'rapor_bapak_v2_json';
 
-const isTauri = () => Boolean(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
+const isTauriApp = () => Boolean(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
 const tauriInvoke = (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args);
 
 const P5_DIMENSI_OPTIONS = [
@@ -242,7 +242,7 @@ function showToast(msg, type = 'normal') {
 }
 
 function logActivity(msg) {
-  if (isTauri()) {
+  if (isTauriApp()) {
     tauriInvoke('append_activity_log', { msg }).catch(() => {});
   }
 }
@@ -254,7 +254,7 @@ async function persistData(reason = 'Perubahan data', immediate = false) {
   localStorage.setItem(FALLBACK_LS_KEY, jsonStr);
 
   const doWrite = async () => {
-    if (isTauri()) {
+    if (isTauriApp()) {
       try {
         const res = await tauriInvoke('save_rapor_json', { jsonStr, reason });
         hasPendingChanges = false;
@@ -286,7 +286,7 @@ async function persistData(reason = 'Perubahan data', immediate = false) {
 
 async function initApp() {
   try {
-    if (isTauri()) {
+    if (isTauriApp()) {
       const loaded = await tauriInvoke('load_rapor_json');
       if (loaded) {
         rootData = migrateRootData(JSON.parse(loaded));
@@ -1739,7 +1739,7 @@ function renderPrintPreview() {
 }
 
 async function chooseCustomPdfFolder() {
-  if (!isTauri() || !window.__TAURI__.dialog) {
+  if (!isTauriApp() || !window.__TAURI__.dialog) {
     const manual = prompt('Masukkan path folder tujuan penyimpanan PDF (kosongkan untuk default Documents/RaporBapak/Rapor):', rootData.custom_pdf_dir || '');
     if (manual !== null) {
       rootData.custom_pdf_dir = manual.trim();
@@ -1774,7 +1774,7 @@ async function generateAndSavePdfForStudent(siswaObj, askOverwrite = true) {
     jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
   };
 
-  if (isTauri()) {
+  if (isTauriApp()) {
     const [targetPath, exists] = await tauriInvoke('check_pdf_target', {
       customRoot: rootData.custom_pdf_dir || null,
       kelasFolder,
@@ -1837,7 +1837,7 @@ async function manualBackupNow() {
 
 async function loadStorageInfo() {
   const box = document.getElementById('storagePathInfo');
-  if (isTauri()) {
+  if (isTauriApp()) {
     try {
       const paths = await tauriInvoke('get_storage_paths');
       box.innerHTML = `
@@ -1858,7 +1858,7 @@ async function loadStorageInfo() {
 
 async function refreshBackupList() {
   const tbody = document.getElementById('tbodyBackupFiles');
-  if (!isTauri()) {
+  if (!isTauriApp()) {
     tbody.innerHTML = '<tr><td colspan="5">Daftar arsip folder lokal tersedia saat dijalankan di aplikasi Windows.</td></tr>';
     return;
   }
@@ -1930,7 +1930,7 @@ function importBackupFromFileInput(e) {
       if (err) return alert('Validasi gagal: ' + err);
 
       if (!confirm('File backup valid. Sistem akan membackup data lama sebelum memulihkan file ini. Lanjutkan?')) return;
-      if (isTauri()) {
+      if (isTauriApp()) {
         await tauriInvoke('create_safety_backup', { tag: 'sebelum_import' });
       }
       rootData = migrateRootData(parsed);
@@ -1946,7 +1946,7 @@ function importBackupFromFileInput(e) {
 
 async function refreshActivityLog() {
   const box = document.getElementById('activityLogBox');
-  if (!isTauri()) {
+  if (!isTauriApp()) {
     box.textContent = 'Log aktivitas tersimpan otomatis ke Documents/RaporBapak/Logs/aktivitas.log pada aplikasi Windows.';
     return;
   }
@@ -1966,7 +1966,7 @@ async function checkForAppUpdates() {
   btn.disabled = true;
   box.innerHTML = `<div class="info-box">🔍 Memeriksa pembaruan ke GitHub Releases...</div>`;
 
-  if (!isTauri() || !window.__TAURI__.updater) {
+  if (!isTauriApp() || !window.__TAURI__.updater) {
     box.innerHTML = `<div class="warn-box">Plugin Tauri Updater hanya aktif saat aplikasi dijalankan sebagai aplikasi desktop Windows (.exe).</div>`;
     btn.disabled = false;
     return;
@@ -2027,7 +2027,7 @@ function runSelfDiagnostics() {
 
 async function resetToDefault() {
   if (!confirm('Yakin ingin mereset seluruh data ke contoh awal? Sistem akan membuat backup dulu sebelum mereset.')) return;
-  if (isTauri()) {
+  if (isTauriApp()) {
     await tauriInvoke('create_safety_backup', { tag: 'sebelum_reset' });
   }
   rootData = createDefaultRootState();
